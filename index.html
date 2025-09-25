@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>班級估價牆</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcodejs/qrcode.min.js"></script>
+  <style>
+    body { background:#0f172a; color:#f1f5f9; font-family:system-ui,sans-serif; }
+    .note { background:#fff7cc; color:#111; width:160px; min-height:100px; 
+            padding:8px; border-radius:8px; box-shadow:0 4px 10px rgba(0,0,0,.3);
+            position:absolute; transform:rotate(calc(var(--r,0deg))); }
+    .note .meta { font-size:12px; color:#334155; margin-bottom:4px; }
+    .note .coins { font-size:13px; font-weight:700; color:#b45309; }
+    .board { position:relative; min-height:260px; }
+  </style>
+</head>
+<body>
+  <!-- QRcode 固定顯示 -->
+  <div class="fixed top-2 left-2 z-50">
+    <div id="qrcode" class="bg-white p-1 rounded"></div>
+    <div class="text-xs mt-1 text-slate-300">掃碼加入<br><span id="roomLabel"></span></div>
+  </div>
+
+  <header class="max-w-5xl mx-auto p-4">
+    <h1 class="text-2xl font-bold">📦 班級估價牆</h1>
+    <p class="text-slate-400 text-sm">輸入你的敘述 → 貼便利貼 → 大家投金幣</p>
+  </header>
+
+  <main class="max-w-5xl mx-auto grid md:grid-cols-3 gap-4 p-4" id="productArea">
+    <!-- 商品卡片會由 JS 自動生成 -->
+  </main>
+
+  <!-- 表單 Dialog -->
+  <dialog id="noteDialog" class="rounded-xl p-0 backdrop:bg-black/60">
+    <form method="dialog" class="bg-slate-800 text-slate-100 w-[90vw] max-w-md rounded-xl">
+      <div class="px-4 py-2 border-b border-slate-700 flex justify-between items-center">
+        <h3 class="font-bold">新增便利貼</h3>
+        <button value="cancel" class="text-xs px-2 py-1 bg-slate-700 rounded">關閉</button>
+      </div>
+      <div class="p-4 space-y-2">
+        <input id="fieldClass" placeholder="班級(必填)" required maxlength="20"
+          class="w-full rounded px-2 py-1 text-black"/>
+        <input id="fieldName" placeholder="姓名(必填)" required maxlength="20"
+          class="w-full rounded px-2 py-1 text-black"/>
+        <textarea id="fieldText" placeholder="描述(100字內)" maxlength="100"
+          class="w-full h-24 rounded px-2 py-1 text-black"></textarea>
+        <input type="hidden" id="fieldProduct"/>
+      </div>
+      <div class="p-4">
+        <button id="submitNote" class="w-full py-2 bg-sky-600 rounded text-white">送出</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 投幣 Dialog -->
+  <dialog id="coinDialog" class="rounded-xl p-0 backdrop:bg-black/60">
+    <div class="bg-slate-800 text-slate-100 w-[90vw] max-w-sm rounded-xl">
+      <div class="px-4 py-2 border-b border-slate-700 flex justify-between items-center">
+        <h3 class="font-bold">投金幣</h3>
+        <button id="closeCoin" class="text-xs px-2 py-1 bg-slate-700 rounded">關閉</button>
+      </div>
+      <div class="p-4 space-y-2">
+        <div id="coinTarget" class="text-sm text-slate-300"></div>
+        <div class="grid grid-cols-5 gap-2">
+          <!-- 1..10 金幣按鈕 -->
+          <script>
+            for(let i=1;i<=10;i++){document.write(`<button class="coinBtn bg-amber-500 rounded py-2" data-val="${i}">${i}🪙</button>`);}
+          </script>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <script>
+    /* 商品清單 (可自行修改) */
+    const PRODUCTS = [
+      {key:"power", name:"行動電源", icon:"🔋"},
+      {key:"bread", name:"健康吐司", icon:"🍞"},
+      {key:"bamboo", name:"箭竹筍", icon:"🎋"},
+    ];
+
+    // 房間代碼
+    const url = new URL(location.href);
+    let ROOM = url.searchParams.get("room");
+    if(!ROOM){ ROOM = Math.random().toString(36).slice(2,7).toUpperCase();
+               url.searchParams.set("room",ROOM); history.replaceState({}, "", url);}
+    document.getElementById("roomLabel").textContent = "房間 " + ROOM;
+    new QRCode("qrcode",{text:location.href,width:100,height:100});
+
+    // 狀態
+    const state = { notes:{} };
+    const BOARDS = {};
+
+    // 生成商品卡
+    const area = document.getElementById("productArea");
+    PRODUCTS.forEach(p=>{
+      const sec=document.createElement("section");
+      sec.className="bg-slate-900 rounded-xl p-4 shadow relative";
+      sec.innerHTML=`<div class="flex justify-between items-center">
+          <h2 class="text-xl font-bold">${p.name}</h2><span class="text-4xl">${p.icon}</span></div>
+        <div id="board-${p.key}" class="board mt-3"></div>
+        <button data-product="${p.key}" class="mt-3 px-3 py-2 rounded bg-sky-600 hover:bg-sky-500">新增便利貼</button>`;
+      area.appendChild(sec);
+      BOARDS[p.key]=sec.querySelector(".board");
+    });
+
+    const dialog=document.getElementById("noteDialog");
+    const fieldClass=document.getElementById("fieldClass");
+    const fieldName=document.getElementById("fieldName");
+    const fieldText=document.getElementById("fieldText");
+    const fieldProduct=document.getElementById("fieldProduct");
+
+    document.querySelectorAll("button[data-product]").forEach(btn=>{
+      btn.onclick=()=>{
+        fieldClass.value=""; fieldName.value=""; fieldText.value="";
+        fieldProduct.value=btn.dataset.product;
+        dialog.showModal();
+      }
+    });
+
+    document.getElementById("submitNote").onclick=(e)=>{
+      e.preventDefault();
+      const cls=fieldClass.value.trim(), nm=fieldName.value.trim(), txt=fieldText.value.trim();
+      if(!cls||!nm||!txt){return;}
+      const id=crypto.randomUUID();
+      const note={id,product:fieldProduct.value,class:cls,name:nm,text:txt,coins:0};
+      state.notes[id]=note; render();
+      dialog.close();
+    };
+
+    // 投幣
+    const coinDialog=document.getElementById("coinDialog");
+    let coinTargetId=null;
+    document.getElementById("closeCoin").onclick=()=>coinDialog.close();
+    document.querySelectorAll(".coinBtn").forEach(btn=>{
+      btn.onclick=()=>{
+        const val=parseInt(btn.dataset.val);
+        if(coinTargetId && state.notes[coinTargetId]){
+          state.notes[coinTargetId].coins+=val;
+          render(); coinDialog.close();
+        }
+      }
+    });
+
+    function makeNoteEl(note){
+      const el=document.createElement("div");
+      el.className="note"; el.style.left=Math.random()*80+"%";
+      el.style.top=Math.random()*60+"%"; el.style.setProperty("--r",(Math.random()*6-3)+"deg");
+      el.innerHTML=`<div class="meta">${note.class}・${note.name}</div>
+        <div class="text-sm">${note.text}</div>
+        <div class="mt-1 flex justify-between"><span class="coins">🪙${note.coins}</span>
+        <button class="text-xs bg-slate-200 px-1 rounded" data-vote>投幣</button></div>`;
+      el.querySelector("[data-vote]").onclick=()=>{coinTargetId=note.id;
+        document.getElementById("coinTarget").textContent=note.class+" "+note.name+" 的便利貼";
+        coinDialog.showModal();};
+      return el;
+    }
+
+    function render(){
+      Object.values(BOARDS).forEach(b=>b.innerHTML="");
+      Object.values(state.notes).forEach(n=>{
+        BOARDS[n.product].appendChild(makeNoteEl(n));
+      });
+    }
+  </script>
+</body>
+</html>
